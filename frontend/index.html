@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WiFi Scan Dashboard</title>
+<style>
+  :root {
+    --bg: #0b0f14; --panel: #121820; --line: #1e2a36;
+    --text: #d7e2ec; --muted: #6b7d8f; --accent: #39d98a;
+    --warn: #e8b84b; --danger: #e4564e; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font-family: var(--mono); font-size: 13px; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+           padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  h1 { font-size: 15px; margin: 0; letter-spacing: .5px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; }
+  .dot.live { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .spacer { flex: 1; }
+  input, button, select {
+    font-family: var(--mono); font-size: 12px; background: #0e141b;
+    color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); color: #042018; border-color: var(--accent); font-weight: 600; }
+  button.stop { background: var(--danger); color: #230; border-color: var(--danger); }
+  label.chk { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  main { padding: 16px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; }
+  tr:hover td { background: #0f1620; }
+  .pill { padding: 1px 7px; border-radius: 10px; font-size: 11px; border: 1px solid var(--line); }
+  .enc-OPN { color: var(--danger); border-color: var(--danger); }
+  .enc-WEP { color: var(--warn); border-color: var(--warn); }
+  .enc-WPA2, .enc-WPA, .enc-WPA3 { color: var(--accent); border-color: var(--accent); }
+  .sig { font-weight: 600; }
+  .hs { color: var(--accent); }
+  .act { color: var(--muted); border: 1px solid var(--line); border-radius: 6px;
+         padding: 3px 8px; cursor: pointer; background: transparent; }
+  .act:hover { color: var(--text); border-color: var(--accent); }
+  #log { margin-top: 16px; padding: 10px 12px; background: #0e141b; border: 1px solid var(--line);
+         border-radius: 8px; color: var(--muted); max-height: 140px; overflow: auto; }
+  .count { color: var(--muted); }
+  .muted { color: var(--muted); }
+  .toolbar { display: flex; gap: 10px; align-items: center; padding: 10px 16px;
+             border-bottom: 1px solid var(--line); background: #0e141b; }
+  h2 { font-size: 13px; color: var(--muted); margin: 22px 0 8px; letter-spacing: .5px; }
+  .bar { position: relative; background: #0e141b; border: 1px solid var(--line);
+         border-radius: 5px; height: 16px; width: 160px; overflow: hidden; }
+  .bar > i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+  .bar > span { position: absolute; inset: 0; text-align: center; font-size: 10px;
+                line-height: 16px; color: var(--text); }
+  .st-cracked { color: var(--accent); font-weight: 600; }
+  .st-running { color: var(--warn); }
+  .st-error, .st-exhausted { color: var(--danger); }
+  .key { color: var(--accent); font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="statusDot"></span>
+  <h1>WiFi SCAN DASHBOARD</h1>
+  <input id="iface" placeholder="wlan0mon" value="wlan0mon" size="10">
+  <select id="source">
+    <option value="netsh">Windows (netsh) — real networks</option>
+    <option value="mock" selected>Mock (demo)</option>
+    <option value="airodump">airodump-ng (Linux)</option>
+  </select>
+  <button class="act" id="monBtn" title="airmon-ng: enable monitor mode (Kali, needs sudo)">mon mode</button>
+  <button class="primary" id="startBtn">Start</button>
+  <button class="stop" id="stopBtn">Stop</button>
+  <button class="act" id="pmkidBtn">PMKID capture</button>
+  <span class="spacer"></span>
+  <span class="count" id="apCount">0 APs</span>
+</header>
+<div class="toolbar">
+  <span class="muted">wordlist</span>
+  <input id="wordlist" value="/usr/share/wordlists/rockyou.txt" size="34">
+</div>
+
+<main>
+  <table id="apTable">
+    <thead>
+      <tr>
+        <th data-k="essid">ESSID</th>
+        <th data-k="bssid">BSSID</th>
+        <th data-k="channel">CH</th>
+        <th data-k="power">PWR</th>
+        <th data-k="privacy">ENC</th>
+        <th data-k="clients">CLIENTS</th>
+        <th data-k="data">DATA</th>
+        <th data-k="handshake">HS</th>
+        <th>ACTIONS</th>
+      </tr>
+    </thead>
+    <tbody id="apBody"></tbody>
+  </table>
+
+  <h2>CRACK JOBS</h2>
+  <table id="jobTable">
+    <thead>
+      <tr><th>ESSID</th><th>BSSID</th><th>STATUS</th><th>PROGRESS</th><th>SPEED</th><th>KEY</th></tr>
+    </thead>
+    <tbody id="jobBody"></tbody>
+  </table>
+
+  <div id="log">ready. start a scan (mock mode needs no hardware).</div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+let sortKey = "power", sortDir = -1, latest = [];
+
+function log(msg) {
+  const el = $("#log");
+  el.textContent = `[${new Date().toLocaleTimeString()}] ${msg}\n` + el.textContent;
+}
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onmessage = (e) => render(JSON.parse(e.data));
+  ws.onclose = () => setTimeout(connect, 1500);
+}
+
+function render(state) {
+  $("#statusDot").className = "dot" + (state.running ? " live" : "");
+  latest = state.aps || [];
+  latest.sort((a, b) => (a[sortKey] > b[sortKey] ? 1 : -1) * sortDir);
+  $("#apCount").textContent = `${latest.length} APs`;
+  $("#apBody").innerHTML = latest.map(rowHtml).join("");
+  if (state.jobs) renderJobs(state.jobs);
+}
+
+function renderJobs(jobs) {
+  $("#jobBody").innerHTML = jobs.map(j => `<tr>
+    <td>${esc(j.essid)}</td>
+    <td>${j.bssid}</td>
+    <td class="st-${j.status}">${j.status}${j.message ? " — " + esc(j.message) : ""}</td>
+    <td><div class="bar"><i style="width:${j.percent}%"></i><span>${j.percent}%</span></div></td>
+    <td>${esc(j.speed || "")}</td>
+    <td class="key">${j.key ? esc(j.key) : ""}</td>
+  </tr>`).join("");
+}
+
+function rowHtml(ap) {
+  const enc = (ap.privacy || "OPN").split(" ")[0];
+  return `<tr>
+    <td>${esc(ap.essid)}</td>
+    <td>${ap.bssid}</td>
+    <td>${ap.channel}</td>
+    <td class="sig">${ap.power}</td>
+    <td><span class="pill enc-${enc}">${enc}</span></td>
+    <td>${ap.clients}</td>
+    <td>${ap.data}</td>
+    <td class="hs">${ap.handshake ? "✓" : ""}</td>
+    <td>
+      <button class="act" onclick="deauth('${ap.bssid}')">deauth</button>
+      <button class="act" onclick="checkHs('${ap.bssid}')">check HS</button>
+      <button class="act" onclick="crack('${ap.bssid}')">crack</button>
+    </td>
+  </tr>`;
+}
+
+function esc(s) { return (s || "").replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c])); }
+
+async function post(url, body) {
+  const r = await fetch(url, {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body || {}),
+  });
+  return r.json();
+}
+
+$("#startBtn").onclick = async () => {
+  const res = await post("/api/scan/start", { interface: $("#iface").value, source: $("#source").value });
+  log(res.ok ? `scan started (${res.source})` : `error: ${res.error}`);
+};
+$("#stopBtn").onclick = async () => { await post("/api/scan/stop"); log("scan stopped"); };
+
+window.deauth = async (bssid) => {
+  const res = await post("/api/deauth", { bssid, count: 5 });
+  log(res.ok ? res.message : `deauth error: ${res.error}`);
+};
+window.checkHs = async (bssid) => {
+  const res = await post("/api/handshake/check", { bssid });
+  log(`handshake for ${bssid}: ${res.handshake ? "CAUGHT" : "none yet"}`);
+};
+window.crack = async (bssid) => {
+  const res = await post("/api/crack/submit", { bssid, wordlist: $("#wordlist").value });
+  log(res.ok ? `crack job #${res.job_id} queued for ${bssid}` : `crack error: ${res.error}`);
+};
+
+$("#pmkidBtn").onclick = async () => {
+  const res = await post("/api/pmkid/start", { interface: $("#iface").value });
+  log(res.ok ? res.message : `pmkid error: ${res.error}`);
+};
+
+$("#monBtn").onclick = async () => {
+  log(`enabling monitor mode on ${$("#iface").value}...`);
+  const res = await post("/api/monitor/start", { interface: $("#iface").value });
+  if (res.ok) {
+    $("#iface").value = res.monitor;
+    $("#source").value = "airodump";
+    log(`monitor mode on: ${res.monitor} (source switched to airodump-ng)`);
+  } else {
+    log(`monitor error: ${res.error}`);
+  }
+};
+
+// prefill the interface box with the first real wireless NIC (Kali)
+fetch("/api/interfaces").then(r => r.json()).then(d => {
+  if (d.interfaces && d.interfaces.length) $("#iface").value = d.interfaces[0];
+}).catch(() => {});
+
+document.querySelectorAll("th[data-k]").forEach(th => {
+  th.onclick = () => {
+    const k = th.dataset.k;
+    sortDir = (sortKey === k) ? -sortDir : -1;
+    sortKey = k;
+    render({ running: $("#statusDot").classList.contains("live"), aps: latest });
+  };
+});
+
+connect();
+</script>
+</body>
+</html>
