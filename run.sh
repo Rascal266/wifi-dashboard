@@ -13,7 +13,10 @@ fi
 
 # venv if available, else fall back to system packages (fine on a live pentest OS)
 USE_VENV=1
-if [ ! -d .venv ]; then
+# Treat a venv as valid only if its activate script exists; a partial/broken
+# .venv (e.g. left by a failed run without python3-venv) is cleaned up.
+if [ ! -f .venv/bin/activate ]; then
+  rm -rf .venv
   echo "[*] creating virtualenv..."
   if ! python3 -m venv .venv 2>/dev/null || [ ! -f .venv/bin/activate ]; then
     echo "[!] python3-venv unavailable — using system packages instead"
@@ -27,10 +30,10 @@ echo "[*] installing python deps..."
 if [ "$USE_VENV" -eq 1 ]; then
   # shellcheck disable=SC1091
   source .venv/bin/activate
-  pip install -q -r requirements.txt
+  python3 -m pip install -q -r requirements.txt
   UVICORN=(uvicorn)
 else
-  pip install -q --break-system-packages -r requirements.txt
+  python3 -m pip install -q --break-system-packages -r requirements.txt
   UVICORN=(python3 -m uvicorn)
 fi
 
