@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command launcher for Kali / Linux.
+# One-command launcher for Kali / Parrot / Debian-based Linux.
 #   sudo ./run.sh
 # Root is required for monitor mode, capture, deauth and airmon-ng.
 set -e
@@ -11,15 +11,28 @@ if [ "$EUID" -ne 0 ]; then
   exit 1
 fi
 
-# venv + deps
+# venv if available, else fall back to system packages (fine on a live pentest OS)
+USE_VENV=1
 if [ ! -d .venv ]; then
   echo "[*] creating virtualenv..."
-  python3 -m venv .venv
+  if ! python3 -m venv .venv 2>/dev/null || [ ! -f .venv/bin/activate ]; then
+    echo "[!] python3-venv unavailable — using system packages instead"
+    echo "    (tip: sudo apt install -y python3-venv  for an isolated env)"
+    rm -rf .venv
+    USE_VENV=0
+  fi
 fi
-# shellcheck disable=SC1091
-source .venv/bin/activate
+
 echo "[*] installing python deps..."
-pip install -q -r requirements.txt
+if [ "$USE_VENV" -eq 1 ]; then
+  # shellcheck disable=SC1091
+  source .venv/bin/activate
+  pip install -q -r requirements.txt
+  UVICORN=(uvicorn)
+else
+  pip install -q --break-system-packages -r requirements.txt
+  UVICORN=(python3 -m uvicorn)
+fi
 
 # tool check
 echo "[*] checking wireless tools:"
@@ -37,4 +50,4 @@ if [ "$missing" -eq 1 ]; then
 fi
 
 echo "[*] starting dashboard on http://127.0.0.1:8000"
-exec uvicorn backend.main:app --host 127.0.0.1 --port 8000
+exec "${UVICORN[@]}" backend.main:app --host 127.0.0.1 --port 8000
