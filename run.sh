@@ -27,13 +27,19 @@ if [ ! -f .venv/bin/activate ]; then
 fi
 
 echo "[*] installing python deps..."
+# Only add --break-system-packages on newer pip that enforces PEP 668;
+# older pip doesn't know the flag (and doesn't need it).
+BSP=""
+if python3 -m pip install --help 2>/dev/null | grep -q -- --break-system-packages; then
+  BSP="--break-system-packages"
+fi
 if [ "$USE_VENV" -eq 1 ]; then
   # shellcheck disable=SC1091
   source .venv/bin/activate
-  python3 -m pip install -q -r requirements.txt
+  pip install -q -r requirements.txt
   UVICORN=(uvicorn)
 else
-  python3 -m pip install -q --break-system-packages -r requirements.txt
+  python3 -m pip install -q $BSP -r requirements.txt
   UVICORN=(python3 -m uvicorn)
 fi
 
